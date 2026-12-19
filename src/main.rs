@@ -1,5 +1,6 @@
 mod cli;
 mod config;
+mod duration;
 mod limits;
 mod monitor;
 mod report;
@@ -10,6 +11,7 @@ use clap::Parser;
 
 use crate::cli::Cli;
 use crate::config::Config;
+use crate::duration::format_duration;
 use crate::size::format_size;
 use crate::term::{paint, stdout_color};
 
@@ -36,10 +38,14 @@ fn run(cfg: Config) -> Result<i32, String> {
         cfg.program
     );
     println!(
-        "  max-ram {} | velocity {}/s | sample {} ms{}",
+        "  max-ram {} | velocity {}/s | sample {} ms{}{}",
         format_size(cfg.max_ram),
         format_size(cfg.max_velocity),
         cfg.interval.as_millis(),
+        match cfg.timeout {
+            Some(t) => format!(" | timeout {}", format_duration(t)),
+            None => String::new(),
+        },
         if cfg.report_only {
             " · report-only"
         } else {

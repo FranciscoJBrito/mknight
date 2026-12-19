@@ -14,6 +14,7 @@ use crate::term::{paint, stderr_color, stdout_color};
 pub enum Violation {
     AbsoluteLimit,
     Velocity,
+    Timeout,
 }
 
 impl Violation {
@@ -21,6 +22,7 @@ impl Violation {
         match self {
             Violation::AbsoluteLimit => "Absolute Memory Limit Exceeded",
             Violation::Velocity => "Explosive Growth Velocity Detected",
+            Violation::Timeout => "Wall-Clock Timeout Exceeded",
         }
     }
 }
@@ -80,6 +82,7 @@ pub fn supervise(cfg: &Config) -> Result<Supervision, String> {
     let mut last_sample: Option<(Instant, u64)> = None;
     let mut last_status = start;
     let mut warned = false;
+    let mut timeout_warned = false;
 
     let outcome = loop {
         if let Some(status) = child
@@ -94,6 +97,8 @@ pub fn supervise(cfg: &Config) -> Result<Supervision, String> {
             true,
             ProcessRefreshKind::nothing().with_memory(),
         );
+
+        let mut violation = None;
 
         if let Some(proc) = sys.process(pid) {
             let now = Instant::now();
@@ -112,30 +117,13 @@ pub fn supervise(cfg: &Config) -> Result<Supervision, String> {
             }
             last_sample = Some((now, rss));
 
-            let violation = if rss > cfg.max_ram {
+            violation = if rss > cfg.max_ram {
                 Some(Violation::AbsoluteLimit)
             } else if velocity > cfg.max_velocity as f64 {
                 Some(Violation::Velocity)
             } else {
                 None
             };
-
-            if let Some(v) = violation {
-                if cfg.report_only {
-                    if !warned {
-                        eprintln!(
-                            "{} [!] would terminate: {} (report-only)",
-                            paint(err_on, "33", "[mknight]"),
-                            v.reason()
-                        );
-                        warned = true;
-                    }
-                } else {
-                    terminate(&mut child)
-                        .map_err(|e| format!("failed to terminate child (pid {pid_raw}): {e}"))?;
-                    break Outcome::Killed(v);
-                }
-            }
 
             if now.duration_since(last_status) >= Duration::from_millis(250) {
                 eprintln!(
@@ -146,6 +134,32 @@ pub fn supervise(cfg: &Config) -> Result<Supervision, String> {
                     format_size(stats.peak_velocity as u64),
                 );
                 last_status = now;
+            }
+        }
+
+        if violation.is_none() && cfg.timeout.is_some_and(|t| start.elapsed() >= t) {
+            violation = Some(Violation::Timeout);
+        }
+
+        if let Some(v) = violation {
+            if cfg.report_only {
+                let already = if v == Violation::Timeout {
+                    &mut timeout_warned
+                } else {
+                    &mut warned
+                };
+                if !*already {
+                    eprintln!(
+                        "{} [!] would terminate: {} (report-only)",
+                        paint(err_on, "33", "[mknight]"),
+                        v.reason()
+                    );
+                    *already = true;
+                }
+            } else {
+                terminate(&mut child)
+                    .map_err(|e| format!("failed to terminate child (pid {pid_raw}): {e}"))?;
+                break Outcome::Killed(v);
             }
         }
 
@@ -164,4 +178,38 @@ fn terminate(child: &mut Child) -> io::Result<()> {
     }
     child.wait()?;
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn config(program: &str, args: &[&str], timeout: Option<Duration>) -> Config {
+        Config {
+            program: program.to_string(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            max_ram: 1024 * 1024 * 1024,
+            max_velocity: crate::config::DEFAULT_MAX_VELOCITY_BYTES_PER_SEC,
+            interval: Duration::from_millis(10),
+            timeout,
+            report_only: false,
+            rlimit_requested: false,
+        }
+    }
+
+    #[test]
+    fn timeout_kills_a_child_that_never_finishes() {
+        let cfg = config("sleep", &["30"], Some(Duration::from_millis(200)));
+        let sup = supervise(&cfg).unwrap();
+        assert!(matches!(sup.outcome, Outcome::Killed(Violation::Timeout)));
+        assert!(sup.stats.duration >= Duration::from_millis(200));
+        assert!(sup.stats.duration < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn timeout_leaves_a_quick_child_alone() {
+        let cfg = config("true", &[], Some(Duration::from_secs(30)));
+        let sup = supervise(&cfg).unwrap();
+        assert!(matches!(sup.outcome, Outcome::Exited(status) if status.success()));
+    }
 }

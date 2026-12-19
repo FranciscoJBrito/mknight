@@ -17,6 +17,10 @@ pub struct Cli {
     #[arg(long, value_name = "MS", default_value_t = 50)]
     pub interval: u64,
 
+    /// Wall-clock time limit, e.g. 5s, 500ms. Off by default.
+    #[arg(long, value_name = "DURATION")]
+    pub timeout: Option<String>,
+
     /// Monitor and report, but never kill the child process.
     #[arg(long)]
     pub report_only: bool,

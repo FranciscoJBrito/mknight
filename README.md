@@ -163,6 +163,9 @@ mknight ./exercise arg1 arg2
 
 # Watch and report, but never kill (build trust / debugging)
 mknight --report-only ./my_c_program
+
+# Kill a program that is still running after 2 seconds (e.g. stuck in a loop)
+mknight --timeout 2s ./my_c_program
 ```
 
 ### Options
@@ -172,11 +175,16 @@ mknight --report-only ./my_c_program
 | `--max-ram <SIZE>` | `1GB` | Absolute memory ceiling. Also sets `RLIMIT_AS` on Linux. |
 | `--max-velocity <SIZE>` | `~500MB/100ms` | Explosive-growth threshold, per second (e.g. `5GB` = 5 GB/s). |
 | `--interval <MS>` | `50` | Memory sampling interval, in milliseconds. |
+| `--timeout <DURATION>` | off | Wall-clock limit (e.g. `500ms`, `5s`, `1m`). Kills the child once it is exceeded. |
 | `--report-only` | off | Monitor and report, but never kill the child. |
 | `--no-rlimit` | off | Skip the Layer 1 `setrlimit` wall (use Layer 2 only). |
 
 Sizes use binary multipliers and accept `B`, `KB`/`K`, `MB`/`M`, `GB`/`G`
 (case-insensitive): `1MB` = 1024 × 1024 bytes.
+
+Durations accept `ms`, `s`, `m` and `h` (case-insensitive); a bare number is
+read as seconds. `--timeout` catches what the memory heuristics can't: a loop
+that never allocates (`while (1) {}`) or a call that blocks forever.
 
 ### Exit codes
 
