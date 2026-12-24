@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use crate::cli::Cli;
+use crate::duration::parse_duration;
 use crate::size::parse_size;
 
 pub const DEFAULT_MAX_VELOCITY_BYTES_PER_SEC: u64 = 500 * 1024 * 1024 * 10;
@@ -12,6 +13,7 @@ pub struct Config {
     pub max_ram: u64,
     pub max_velocity: u64,
     pub interval: Duration,
+    pub timeout: Option<Duration>,
     pub report_only: bool,
     pub rlimit_requested: bool,
 }
@@ -32,12 +34,24 @@ impl Config {
             return Err("--interval must be at least 1 ms".to_string());
         }
 
+        let timeout = match args.timeout {
+            Some(ref s) => {
+                let d = parse_duration(s)?;
+                if d.is_zero() {
+                    return Err("--timeout must be greater than zero".to_string());
+                }
+                Some(d)
+            }
+            None => None,
+        };
+
         Ok(Self {
             program: args.program,
             args: args.args,
             max_ram,
             max_velocity,
             interval: Duration::from_millis(args.interval),
+            timeout,
             report_only: args.report_only,
             rlimit_requested: !args.no_rlimit,
         })

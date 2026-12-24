@@ -1,6 +1,7 @@
 use std::process::ExitStatus;
 
 use crate::config::Config;
+use crate::duration::format_duration;
 use crate::monitor::{Outcome, Supervision, Violation};
 use crate::size::format_size;
 use crate::term::{paint, stdout_color};
@@ -175,6 +176,16 @@ fn insight_lines(v: Violation, cfg: &Config) -> Vec<String> {
             "This almost always means a loop calling malloc() or calloc() with".to_string(),
             "no matching free() and no exit condition. Check the bounds of your".to_string(),
             "while/for loops and make every allocation be released.".to_string(),
+        ],
+        Violation::Timeout => vec![
+            format!(
+                "Your program was still running after the {} time limit.",
+                cfg.timeout.map(format_duration).unwrap_or_default()
+            ),
+            "Memory looked fine, so it was most likely stuck: an infinite loop".to_string(),
+            "(e.g. `while (1) {}` or a loop whose exit condition never becomes".to_string(),
+            "true), or a blocking call that never returns, such as reading input".to_string(),
+            "that never arrives or waiting on a lock nobody releases.".to_string(),
         ],
     }
 }
